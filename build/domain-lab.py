@@ -29,6 +29,7 @@ db.add_remove_group_members('LinuxAdmins', ['testuser'])
 
 CLIENT = """
 import os
+import pwd
 import subprocess
 import sys
 
@@ -84,12 +85,28 @@ try:
     assert (home / '.config/openbox/rc.xml').exists()
     print('STEP authorization', flush=True)
     group, gid = p.resolve_group('LinuxAdmins', state)
-    assert str(gid) in host.output('id', '-G', user).split()
-    assert not host.ok('sudo', '-n', '-l', '-U', user)
+    entry = pwd.getpwnam(user)
+    groups = os.getgrouplist(user, entry.pw_gid)
+    assert gid in groups
+    print('STEP baseline', flush=True)
+    policy_query = ['sudo', '-n', '-l', '-U', user, '/usr/bin/id', '-u']
+    assert not host.ok(*policy_query)
+    print('STEP grant', flush=True)
     ad.sudo_change(state, {group: gid})
-    assert host.ok('sudo', '-n', '-l', '-U', user)
+    print('STEP permission', flush=True)
+    assert host.ok(*policy_query)
+    print('STEP privileged', flush=True)
+    # Execute only a UID check. Initialize the exact domain user's group set
+    # and test real password-required sudo, independent of the root lookup.
+    identity = dict(user=entry.pw_uid, group=entry.pw_gid, extra_groups=groups,
+                    env={'PATH': host.PATH, 'HOME': entry.pw_dir, 'LC_ALL': 'C'},
+                    cwd=entry.pw_dir, stdout=subprocess.PIPE, timeout=30)
+    assert subprocess.run(['sudo', '-kn', '/usr/bin/id', '-u'], **identity).returncode != 0
+    check = subprocess.run(['sudo', '-kS', '-p', 'Password:', '/usr/bin/id', '-u'], **identity)
+    assert check.returncode == 0 and check.stdout.strip() == b'0'
+    print('STEP revocation', flush=True)
     ad.sudo_change(state, {})
-    assert not host.ok('sudo', '-n', '-l', '-U', user)
+    assert not host.ok(*policy_query)
 finally:
     if daemon is not None and daemon.poll() is None:
         daemon.terminate()
@@ -135,7 +152,8 @@ def exercise(root, admin, user):
         # Never print an exception containing a terminal buffer. Only fixed
         # milestones and known failure categories may appear in CI.
         steps = ("discovery", "preflight", "enrollment", "adcli", "returned", "daemon", "identity", "authentication", "skeleton",
-                 "authorization", "removal", "done")
+                 "authorization", "baseline", "grant", "permission", "privileged", "revocation",
+                 "removal", "done")
         while True:
             event = child.expect([r"STEP ([a-z]+)", r"\[y/N\]", r"(?i)\bpassword[^\r\n:]*:",
                                   pexpect.EOF, pexpect.TIMEOUT])
@@ -147,9 +165,9 @@ def exercise(root, admin, user):
             elif event == 1 and step in ("enrollment", "removal"):
                 print("Confirming the lab machine action.", flush=True)
                 child.sendline("yes")
-            elif event == 2 and step in ("adcli", "authentication") and prompts < 3:
+            elif event == 2 and step in ("adcli", "authentication", "privileged") and prompts < 4:
                 print("Responding to a credential prompt in the isolated lab.", flush=True)
-                child.sendline(user if step == "authentication" else admin)
+                child.sendline(admin if step == "adcli" else user)
                 prompts += 1
             elif event == 3:
                 break
@@ -161,15 +179,18 @@ def exercise(root, admin, user):
                             print("Last terminal category", hint, flush=True)
                 raise RuntimeError
         child.close()
-        if child.exitstatus != 0 or step != "done" or prompts != 3:
+        if child.exitstatus != 0 or step != "done" or prompts != 4:
             # Expose source line numbers, never arbitrary traceback text.
-            for source, line in re.findall(r'File "(?:/usr/lib/blue-mess/domain/)?(main.py|host.py|policy.py|<string>)", line ([0-9]+)', child.before):
+            traceback_text = re.sub(r"\x1b\[[0-9;]*m", "", child.before)
+            for source, line in re.findall(r'File "(?:/usr/lib/blue-mess/domain/)?(main.py|host.py|policy.py|<string>)", line ([0-9]+)', traceback_text):
                 print("Client check location", source, line, flush=True)
             for marker in ("Refusing to take ownership", "provider, cache, service or diversion",
                            "Require a local Debian PAM", "Check libpam-elogind", "Require files first",
                            "Duplicate NSS", "Unknown option", "Invalid argument", "already exists",
                            "Unsafe file", "Invalid command", "administrator", "not synchronized",
                            "No credentials", "Unrecognized, modified", "Operation not permitted",
+                           "unable to allocate", "not in the sudoers", "not allowed", "authentication failures",
+                           "sudo: account", "unable to open", "PAM account", "unknown user",
                            "Unsafe or empty", "AD operation failed", "Invalid configuration",
                            "DNS discovery failed", "Offline or no usable controller", "Access denied",
                            "adcli: couldn't", "Machine authentication failed", "Machine principal is missing",
@@ -203,6 +224,8 @@ def lab():
         (folder / "etc/resolv.conf").write_text("nameserver 192.0.2.10\nsearch ad.example.test\n")
         (folder / "etc/hosts").write_text("127.0.0.1 localhost\n192.0.2.10 dc1.ad.example.test dc1\n"
                                           "192.0.2.20 station.ad.example.test station\n")
+    (root / "dev/pts").mkdir(exist_ok=True)
+    quiet("mount", "--bind", "/dev/pts", str(root / "dev/pts"))
     socket.sethostname(b"station")
     for args in ("link set lo up", "link add lab0 type veth peer name lab1",
                  "addr add 192.0.2.10/24 dev lab0", "link set lab0 up", "link set lab1 up"):
