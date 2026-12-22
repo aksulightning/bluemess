@@ -26,7 +26,7 @@ import wave
 
 from benchmark import MEMORY_LIMIT_MIB, parse_meminfo, summarize
 
-CONFIG = {'architecture': 'amd64', 'ram_MiB': 1024, 'vcpus': 2,
+CONFIG = {'architecture': 'amd64', 'ram_MiB': 2048, 'installer_ram_MiB': 1024, 'vcpus': 2,
           'machine': 'pc-q35-8.2', 'cpu': 'qemu64', 'acceleration': 'tcg',
           'graphics': 'std VGA', 'resolution': '1024x768',
           'audio': 'Intel HDA duplex, 48 kHz stereo s16 WAV capture',
@@ -124,7 +124,8 @@ class Guest:
         qmp_path = work / f'{phase_name}.qmp'
         qmp_path.unlink(missing_ok=True)
         command = ['qemu-system-x86_64', '-machine', CONFIG['machine'] + ',accel=tcg',
-                   '-cpu', CONFIG['cpu'], '-smp', str(CONFIG['vcpus']), '-m', '1024',
+                   '-cpu', CONFIG['cpu'], '-smp', str(CONFIG['vcpus']),
+                   '-m', str(CONFIG['installer_ram_MiB'] if iso else CONFIG['ram_MiB']),
                    '-vga', 'std', '-display', 'none', '-monitor', 'none', '-serial', 'stdio',
                    '-qmp', f'unix:{qmp_path},server=on,wait=off',
                    '-drive', f'if=pflash,format=raw,readonly=on,file={args.ovmf_code}',
@@ -274,21 +275,29 @@ done
 ''', timeout=90)
 
 
-def root_state(guest, output, suffix):
+def root_state(guest, output, suffix, greeter='sddm'):
     phase(f'{suffix}: assert native PID 1, service state and system configuration')
-    wait_for_service(guest, 'bme-getty.tty1')
+    service = {'sddm': 'sddm', 'agetty': 'bme-getty.tty1'}[greeter]
+    wait_for_service(guest, service)
     wait_for_service(guest, 'network-manager')
-    facts = guest.run('''set -eu
+    facts = guest.run(f'greeter={greeter}\nowner={service}\n' + '''set -eu
 readlink /proc/1/exe
 case "$(readlink /proc/1/exe)" in */openrc-init) ;; *) exit 1;; esac
 rc-status --all
-for service in bme-root udev bme-localmount bme-boot network-manager bme-syslog bme-klog dbus elogind chrony bme-getty.tty1 bme-getty.tty2 bme-getty.tty3 bme-getty.ttyS0; do rc-service "$service" status; done
-test "$(cat /etc/blue-mess/greeter)" = agetty
-test "$(readlink /etc/runlevels/default/bme-getty.tty1)" = /etc/init.d/bme-getty.tty1
+for service in bme-root udev bme-localmount bme-boot network-manager bme-syslog bme-klog dbus elogind chrony "$owner" bme-getty.tty2 bme-getty.tty3 bme-getty.ttyS0; do rc-service "$service" status; done
+test "$(cat /etc/blue-mess/greeter)" = "$greeter"
+test "$(readlink "/etc/runlevels/default/$owner")" = "/etc/init.d/$owner"
 test ! -L /etc/runlevels/default/greetd
-test ! -L /etc/runlevels/default/sddm
-! pgrep -x greetd
-! pgrep -x sddm
+if pgrep -x greetd; then exit 1; fi
+if [ "$greeter" = sddm ]; then
+    test "$(cat /etc/X11/default-display-manager)" = /usr/bin/sddm
+    test ! -L /etc/runlevels/default/bme-getty.tty1
+    if rc-service bme-getty.tty1 status; then exit 1; fi
+    pgrep -x sddm
+else
+    test ! -L /etc/runlevels/default/sddm
+    if pgrep -x sddm; then exit 1; fi
+fi
 test ! -L /etc/runlevels/default/bme-getty.tty4
 grep -qw console=tty4 /proc/cmdline
 ! grep -qw console=tty0 /proc/cmdline
@@ -305,7 +314,7 @@ for device in /dev/input/event*; do
     test "$(stat -c %G "$device")" = input
 done
 dbus-send --system --type=method_call --print-reply --dest=org.freedesktop.DBus / org.freedesktop.DBus.ListNames
-for service in dbus elogind chrony bme-getty.tty1; do
+for service in dbus elogind chrony "$owner"; do
     test "$(pgrep -fc "^supervise-daemon $service --start ")" -eq 1
 done
 findmnt -n -o FSTYPE /
@@ -356,7 +365,8 @@ for session in $(loginctl list-sessions --no-legend | awk '{print $1}'); do
     loginctl show-session "$session" -p Name -p TTY -p Active -p State -p Remote -p Service -p Class -p Seat
 done
 printf '%s\\n' '--- PAM session configuration ---'
-cat /etc/pam.d/greetd /etc/pam.d/common-session
+cat /etc/pam.d/sddm /etc/pam.d/common-session
+if [ -r /etc/pam.d/greetd ]; then cat /etc/pam.d/greetd; fi
 printf '%s\\n' '--- OpenRC boot log ---'
 tail -n 120 /var/log/rc.log
 printf '%s\\n' '--- system messages ---'
@@ -526,13 +536,21 @@ for log in login-check desktop; do
     grep -Fx 'Blue Mess session check' "/home/tester/.local/state/blue-mess/$log.log"
 done
 ''')
+    desktop_ready(guest, output, suffix)
+
+
+def desktop_ready(guest, output, suffix, sddm_user=None):
+    """Run the same real desktop assertions for the graphical and console paths."""
+    xenv = sddm_user or 'runuser -u tester -- env DISPLAY=:0 XAUTHORITY=/home/tester/.Xauthority '
+    # SDDM runs the X server as root and the session as the authenticated user.
+    setup = 'xorg_owner=' + ('root' if sddm_user else 'tester') + '\nxclient() { ' + xenv + '"$@"; }\n'
     # Select the same resolution on the real guest VGA server on every boot.
-    guest.run('runuser -u tester -- env DISPLAY=:0 XAUTHORITY=/home/tester/.Xauthority xrandr -s 1024x768')
+    guest.run(xenv + 'xrandr -s ' + CONFIG['resolution'])
     # Process creation precedes Openbox's keyboard grabs. Wait for the real
     # window-manager property and panel before delivering the terminal shortcut.
-    guest.run('''set -eu
+    guest.run(setup + '''set -eu
 n=0
-until runuser -u tester -- env DISPLAY=:0 XAUTHORITY=/home/tester/.Xauthority xprop -root _NET_SUPPORTING_WM_CHECK | grep -Eq 'window id # 0x[0-9a-f]+'; do
+until xclient xprop -root _NET_SUPPORTING_WM_CHECK | grep -Eq 'window id # 0x[0-9a-f]+'; do
     n=$((n+1)); test "$n" -le 60; sleep 1
 done
 n=0; until pgrep -u tester -x xfce4-panel >/dev/null; do n=$((n+1)); test "$n" -le 60; sleep 1; done
@@ -545,7 +563,7 @@ n=0; until pgrep -u tester -x xfce4-panel >/dev/null; do n=$((n+1)); test "$n" -
         # Wait before retrying, and never send another once the process exists.
         if guest.run('''n=0; until pgrep -u tester -x xfce4-terminal >/dev/null; do n=$((n+1)); [ "$n" -le 10 ] || break; sleep 1; done; pgrep -u tester -x xfce4-terminal || true''', timeout=30).strip():
             break
-    facts = guest.run('''set -eu
+    facts = guest.run(setup + '''set -eu
 n=0; until pgrep -u tester -x xfce4-terminal >/dev/null; do n=$((n+1)); test "$n" -le 90; sleep 1; done
 test "$(pgrep -u tester -x xfce4-terminal | wc -l)" -eq 1
 test "$(readlink -f /usr/bin/x-terminal-emulator)" = /usr/bin/xfce4-terminal.wrapper
@@ -558,12 +576,12 @@ test "$(pgrep -u tester -x xfce4-panel | wc -l)" -eq 1
 test "$(pgrep -u tester -f '^xfce4-power-manager --no-daemon$' | wc -l)" -eq 1
 pgrep -u tester -x lxpolkit
 dbus-send --system --print-reply --dest=org.freedesktop.UPower /org/freedesktop/UPower org.freedesktop.UPower.EnumerateDevices
-runuser -u tester -- env DISPLAY=:0 XAUTHORITY=/home/tester/.Xauthority xset q
-runuser -u tester -- env DISPLAY=:0 XAUTHORITY=/home/tester/.Xauthority xset q | grep -Eq 'timeout:[[:space:]]+0[[:space:]]+cycle:'
+xclient xset q
+xclient xset q | grep -Eq 'timeout:[[:space:]]+0[[:space:]]+cycle:'
 # A server without DPMS is also acceptable; otherwise it must be disabled.
-! runuser -u tester -- env DISPLAY=:0 XAUTHORITY=/home/tester/.Xauthority xset q | grep -q 'DPMS is Enabled'
+if xclient xset q | grep -q 'DPMS is Enabled'; then exit 1; fi
 
-xpid=$(pgrep -u tester -x Xorg); test -n "$xpid"
+xpid=$(pgrep -u "$xorg_owner" -x Xorg); test -n "$xpid"
 obpid=$(pgrep -u tester -x openbox); test -n "$obpid"
 tpid=$(pgrep -u tester -x xfce4-terminal); test -n "$tpid"
 # GTK may start image-loader helpers before VTE forks the interactive shell.
@@ -586,10 +604,14 @@ case "$(readlink /proc/"$child"/exe)" in */busybox) ;; *) exit 1;; esac
 tr '\\000' ' ' < /proc/"$child"/cmdline | grep -Eq '(^|/|-| )ash( |$)'
 tr '\\000' ' ' < /proc/"$child"/cmdline; printf '\\n'
 ps -eo pid,ppid,user,tty,args
-runuser -u tester -- env DISPLAY=:0 XAUTHORITY=/home/tester/.Xauthority xrandr --current
-runuser -u tester -- env DISPLAY=:0 XAUTHORITY=/home/tester/.Xauthority xprop -root _NET_SUPPORTING_WM_CHECK
+xclient xrandr --current
+xclient xprop -root _NET_SUPPORTING_WM_CHECK
 loginctl list-sessions
-cat /home/tester/.local/share/xorg/Xorg.0.log
+if [ "$xorg_owner" = tester ]; then
+    cat /home/tester/.local/share/xorg/Xorg.0.log
+else
+    for log in /var/log/Xorg.*.log; do [ ! -r "$log" ] || cat "$log"; done
+fi
 ''', timeout=180)
     record(output, f'desktop-{suffix}.log', facts)
     guest.qmp.command('screendump', {'filename': str(output / f'desktop-{suffix}.ppm')})
@@ -807,10 +829,14 @@ def main():
     parser.add_argument('--iso', required=True, type=Path)
     parser.add_argument('--output', type=Path, default=Path('out/verification'))
     parser.add_argument('--greeters-only', action='store_true',
-                        help='Run the installed greeter matrix; not the release/RAM acceptance suite')
+                        help='Test SDDM and agetty recovery on a fresh installation')
+    parser.add_argument('--with-tuigreet', action='store_true',
+                        help='Also exercise tuigreet on an opt-in image with --greeters-only')
     parser.add_argument('--ovmf-code', default=code)
     parser.add_argument('--ovmf-vars', default=variables)
     args = parser.parse_args()
+    if args.with_tuigreet and not args.greeters_only:
+        parser.error('--with-tuigreet requires --greeters-only')
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     result = {'status': 'failed', 'configuration': CONFIG, 'checks': [], 'memory': None}
@@ -919,16 +945,19 @@ if ! efibootmgr -v; then
 fi
 '''))
         result['checks'].append('Installed disk boots through its EFI fallback with fresh firmware variables and no installer medium')
+        from greeters import reboot_as_root, sddm_login, sddm_prompt, verify_choices
         if args.greeters_only:
-            from greeters import verify_choices
             result['scope'] = 'greeters-only; not release or memory acceptance'
-            verify_choices(guest, password, output, result)
+            result['tuigreet_requested'] = args.with_tuigreet
+            verify_choices(guest, password, output, result, with_tuigreet=args.with_tuigreet)
             result['status'] = 'passed'
             return 0
+        sddm_prompt(guest, output, 'installed')
+        result['checks'].append('Fresh installation starts SDDM with a focused graphical login and independent recovery consoles')
         network(guest, output, 'installed')
         phase('Installed system: verify packages/APT policy, install/remove hello and simulate upgrade')
         record(output, 'packages.log', guest.run('''set -eu
-for p in htop nano fastfetch xterm xfce4-terminal less procps iproute2 ca-certificates sudo bash dash openrc openrc-init busybox libpam-elogind greetd tuigreet network-manager network-manager-applet network-manager-tui flatpak podman xfce4-settings xfce4-panel xfce4-power-manager xfconf upower polkitd pkexec lxpolkit build-essential linux-headers-amd64 dkms lua5.4 pipewire pipewire-pulse pipewire-alsa wireplumber pulseaudio-utils pavucontrol alsa-ucm-conf firmware-sof-signed firmware-intel-sound; do dpkg-query -W -f='${binary:Package} ${Version} ${Status}\\n' "$p"; done
+for p in htop nano fastfetch xterm xfce4-terminal less procps iproute2 ca-certificates sudo bash dash openrc openrc-init busybox libpam-elogind sddm network-manager network-manager-applet network-manager-tui flatpak podman xfce4-settings xfce4-panel xfce4-power-manager xfconf upower polkitd pkexec lxpolkit build-essential linux-headers-amd64 dkms lua5.4 pipewire pipewire-pulse pipewire-alsa wireplumber pulseaudio-utils pavucontrol alsa-ucm-conf firmware-sof-signed firmware-intel-sound; do dpkg-query -W -f='${binary:Package} ${Version} ${Status}\\n' "$p"; done
 if dpkg-query -W -f='${db:Status-Status}\\n' tuigreet-bme 2>/dev/null | grep -x installed; then
     echo 'Unexpected temporary tuigreet-bme package'; exit 1
 fi
@@ -949,6 +978,10 @@ test -z "$(dpkg --audit)"
 case "$(readlink /proc/1/exe)" in */openrc-init) ;; *) exit 1;; esac
 ''', timeout=1800))
         result['checks'].append('Disk-only boot, authenticated ash/sudo, home layout, UUID filesystems, DHCP/DNS, APT policy, package install/remove and upgrade plan')
+        phase('Select the agetty fallback for the separate console and rootless Xorg checks')
+        guest.run('bluemess-greeter-switcher agetty')
+        reboot_as_root(guest, password)
+        root_state(guest, output, 'console', greeter='agetty')
         console_layout(guest, password, output)
         result['checks'].append('TTY1 selected at boot; tty2/tty3 authenticate; kernel, console and syslog probes reach tty4 without a login there')
         login_supervisor = text_login_recovery(guest, output)
@@ -976,7 +1009,7 @@ ps -t tty1 -o user=,comm= | grep -E 'tester[[:space:]]+ash$'
         guest.qmp.type('exit\n')
         wait_for_text_login(guest)
         result['checks'].append('agetty/PAM authenticates tty1, assigns an active seat0 and user runtime directory, and restores login after shell logout')
-        phase('Verify toolchain, matching kernel headers and Lua; enable tty1 auto-start for benchmark boots')
+        phase('Verify toolchain, matching kernel headers, Lua and the tty1 auto-start setting')
         record(output, 'development-tools.log', guest.run('''set -eu
 work=$(mktemp -d /tmp/bme-toolchain.XXXXXX)
 printf '#include <stdio.h>\\nint main(void) { puts("toolchain-ok"); return 0; }\\n' > "$work/hello.c"
@@ -995,7 +1028,7 @@ runuser -u tester -- bluemess-desktop auto-start true
 runuser -u tester -- bluemess-desktop status | grep -x 'Desktop auto-start: true'
 runuser -u tester -- bluemess-desktop auto-start false
 runuser -u tester -- bluemess-desktop status | grep -x 'Desktop auto-start: false'
-runuser -u tester -- bluemess-desktop auto-start true
+bluemess-greeter-switcher sddm
 ''', timeout=300))
         result['checks'].append('C compilation, Lua execution, matching kernel-header module build, DKMS presence and persistent user auto-start toggle')
         readings = []
@@ -1006,8 +1039,8 @@ runuser -u tester -- bluemess-desktop auto-start true
             guest.root(password)
             root_state(guest, output, f'boot-{boot}')
             network(guest, output, f'boot-{boot}')
-            desktop(guest, password, output, f'boot-{boot}', auto_start=True)
-            result['audio'].append(audio_playback(guest, output, f'boot-{boot}'))
+            _, capture = sddm_login(guest, password, output, f'boot-{boot}')
+            result['audio'].append(capture)
             readings.append(memory(guest, output, boot))
             # Preserve each reading even if a later reboot or measurement fails.
             result['memory_readings'] = readings
@@ -1015,7 +1048,7 @@ runuser -u tester -- bluemess-desktop auto-start true
             (output / 'memory.json').write_text(json.dumps({'configuration': CONFIG, 'readings': readings}, indent=2) + '\n')
         result['memory'] = summarize(readings)
         guest.poweroff()
-        result['checks'].append('Three real reboots preserve disk and UEFI variables; final clean poweroff')
+        result['checks'].append('All three benchmark boots use the default SDDM graphical login, preserve disk and UEFI variables and finish with clean poweroff')
         if not result['memory']['accepted']:
             raise Failure('Desktop RAM acceptance failed; raw readings and process PSS remain visible')
         result['checks'].append(f'All three unrounded memory readings <={MEMORY_LIMIT_MIB} MiB and zero swap used')
@@ -1043,12 +1076,15 @@ runuser -u tester -- bluemess-desktop auto-start true
         (output / result_file).write_text(json.dumps(result, indent=2) + '\n')
         (output / 'memory.json').write_text(json.dumps({'configuration': CONFIG, 'readings': result.get('memory_readings', []), 'summary': result.get('memory')}, indent=2) + '\n')
         report = ['# Blue Mess Edition VM verification', '', f"Result: **{result['status'].upper()}**", '',
-                  'Reference: amd64, 1 GiB RAM, 2 qemu64 vCPUs, pc-q35-8.2, TCG, std VGA, 1024×768.',
+                  f"Reference VM with {CONFIG['ram_MiB']} MiB installed and {CONFIG['installer_ram_MiB']} MiB during installation, "
+                  '2 qemu64 vCPUs, pc-q35-8.2, TCG, std VGA, 1024×768.',
+                  f"Desktop limit of {MEMORY_LIMIT_MIB} MiB on each of three boots with zero swap use.",
                   'Disk-only Openbox desktop with XFCE panel/power manager and one idle xfce4-terminal/ash; normal delivered services and working networking.', '',
                   '## Completed assertions', '']
         if args.greeters_only:
             report = ['# Blue Mess greeter verification', '', f"Result: **{result['status'].upper()}**", '',
-                      'Focused login-manager matrix on a freshly installed disposable QEMU disk.',
+                      'SDDM and agetty recovery on a freshly installed disposable QEMU disk.',
+                      'Optional tuigreet requested.' if args.with_tuigreet else 'Optional tuigreet excluded from this run.',
                       'This is not a validated release or a RAM acceptance result.', '', '## Completed assertions', '']
         report += [f'- {check}' for check in result['checks']]
         report += ['', '## Desktop memory', '']

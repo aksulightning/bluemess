@@ -288,7 +288,6 @@ class AutostartPackaging(unittest.TestCase):
                     (image / p).mkdir(parents=True, exist_ok=True)
                 (image / 'usr/share/blue-mess/os-release').write_text('NAME=fixture\n')
                 (image / 'etc/UPower/UPower.conf').write_text('CriticalPowerAction=PowerOff\n')
-                (image / 'etc/init.d/greetd').touch(mode=0o755)
                 result = subprocess.run(SHELL + [str(ROOT / 'config/configure-root.sh'), str(image), role],
                                         env=dict(os.environ, PATH=str(bin_dir) + ':' + os.environ['PATH']),
                                         text=True, capture_output=True)

@@ -15,7 +15,7 @@ The host needs Python 3.11 or newer, `qemu-system-x86_64`, `qemu-img`, and OVMF.
 | Component | Setting |
 | --- | --- |
 | Architecture | amd64 |
-| Guest RAM | 1 GiB |
+| Guest RAM | 2 GiB installed system, 1 GiB live installer |
 | vCPUs | 2, qemu64 |
 | Machine | pc-q35-8.2 |
 | Acceleration | TCG software emulation |
@@ -34,9 +34,22 @@ QEMU's version and full invocation are captured alongside the result. Every boot
 
 Before installation, the harness boots the identical ISO bytes through QEMU xHCI USB mass-storage with no NIC, authenticates the live root console, checks native OpenRC PID 1 and the mounted offline payload, discovers the USB backing disk from the actual media mount, and verifies `bme-install --dry-run --disk` rejects that disk. It records the USB console screenshot, media ancestry, rejection output, and an unchanged disposable-target partition header. It then shuts down and boots the same ISO as optical media for the actual installation, retaining the disposable disk and UEFI variables.
 
-The harness authenticates through the real ttyS0 login and checks the user enters ash. It authenticates the same user on tty1 through the emulated keyboard, runs `bluemess-desktop start` initially and enables tty1 auto-start for the benchmark reboots, checks Xorg and Openbox run under that user's UID, and opens one XFCE Terminal through the desktop's keyboard shortcut. `xrandr` selects and records the reference resolution on the real VGA display. The delivered panel, power manager, UPower and disabled idle display blanking are checked on every measured boot. Initial verification also checks desktop logout cleanup, C/Lua execution and a build against the running kernel headers. A QMP screenshot and Xorg logs preserve evidence of the guest desktop. Xvfb is not used.
+The harness checks SDDM on the first disk boot and uses the serial console for
+administration. It temporarily selects agetty for a separate recovery boot
+to test tty1/2/3 authentication, tty4 diagnostics, supervised restart,
+rootless Xorg, window movement, resizing and logout. It restores SDDM before
+any measurement.
 
-The initial installed boot also checks DHCP, DNS, required packages, persistent APT settings, fresh visible home entries, `/bin/sh` and Bash compatibility, UUID-based mounts and the actual PID 1. A real package is installed and removed, APT checks dependency consistency, and an upgrade simulation is checked for attempts to replace the selected init. The benchmark then measures three reboots, so package-manager workload is not mixed into the fresh desktop measurement. Reboot and final poweroff use native `openrc-shutdown`.
+For each benchmark reboot the verifier checks native OpenRC, SDDM and networking,
+then types the account password into the focused graphical greeter. The
+authenticated user runs Openbox on SDDM's X server. The verifier obtains the
+session's display and Xauthority path, sets 1024 × 768 with `xrandr`, opens
+one XFCE Terminal with the keyboard shortcut and checks its ash child. It
+also verifies the XFCE panel, power manager, UPower, idle display settings
+and captured audio playback. The normal SDDM and desktop processes remain
+running through measurement. The test records the real VGA desktop and Xorg logs.
+
+The initial installed boot also checks DHCP, DNS, required packages, persistent APT settings, fresh visible home entries, `/bin/sh` and Bash compatibility, UUID-based mounts and the actual PID 1. A real package is installed and removed, APT checks dependency consistency, and an upgrade simulation is checked for attempts to replace the selected init. After the separate agetty boot the benchmark measures three SDDM reboots, so package-manager workload is not mixed into the fresh desktop measurement. Reboot and final poweroff use native `openrc-shutdown`.
 
 ## Metric and acceptance
 
@@ -46,7 +59,10 @@ For each boot the unmodified `/proc/meminfo` is preserved as `meminfo-boot-N.txt
 used_MiB = (MemTotal_kib - MemAvailable_kib) / 1024
 ```
 
-Acceptance requires every unrounded value to be at most 350 MiB and `SwapTotal - SwapFree` to equal zero. The report lists all raw readings and the minimum–maximum range. A single failing boot fails the entire verification. The parser has explicit tests for the exact threshold, a one-KiB excess, swap use, malformed input, and a failed boot hidden by an average.
+Each of the three unrounded readings must be at most **1024 MiB** with
+`SwapTotal - SwapFree` equal to zero. The measured guest needs more usable
+RAM than this threshold. A 2 GiB VM leaves room to detect an overrun. Both
+the verifier and the delivery check reject undersized measurements. The report lists all raw readings and the minimum–maximum range. A single failing boot fails the entire verification. The parser has explicit tests for the exact threshold, a one-KiB excess, swap use, malformed input, and a failed boot hidden by an average.
 
 No cache dropping, swapping out idle services, temporary service suppression, or alternate metric is permitted. The ordinary serial administration shell remains present during measurement and its memory is included. After the reading the harness records OpenRC service status, the process list, kernel slab statistics, and per-process PSS from `smaps_rollup`. PSS assists attribution but does not account for all kernel memory.
 
@@ -54,7 +70,7 @@ If a reading exceeds the threshold, the raw result remains in the artifact and r
 
 ## Installer memory
 
-`installer-meminfo.txt` is a separate raw reading after the live installer reaches its authenticated console. The installer runs with 1 GiB in this reference test and may need more memory than the installed desktop, particularly during payload decompression and initramfs generation. This reading is not a peak measurement and establishes no minimum memory requirement. The 350 MiB acceptance target describes measured installed desktop use, not a supported physical-RAM minimum.
+`installer-meminfo.txt` is a separate raw reading after the live installer reaches its authenticated console. The installer runs with 1 GiB in this reference test and may need more memory than the installed desktop, particularly during payload decompression and initramfs generation. This reading is not a peak measurement and establishes no minimum memory requirement. The 1024 MiB limit applies only to the installed desktop.
 
 ## Failure evidence
 

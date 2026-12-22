@@ -1,5 +1,37 @@
 # Implementation record
 
+## 2026-12-22 — SDDM default and 1024 MiB desktop budget
+
+Fresh installations now boot to SDDM. The installer uses agetty and
+tty2, tty3 and serial recovery stay available on installed systems.
+Upgrades preserve the saved choice. Standard images omit greetd and
+tuigreet. The [optional image and login test](tuigreet.md) keep the
+Debian startup problem reproducible without requiring those packages
+for an SDDM installation.
+
+The [desktop benchmark](benchmark.md) now measures three real SDDM
+sign-ins with the usual services, the same unrounded memory metric and
+zero swap use. The per-boot limit is 1024 MiB. The installed VM has
+2048 MiB so an overrun can be detected. The installer retains 1024 MiB.
+Earlier measurements used a different desktop login and VM size.
+Their recorded outcomes stand.
+
+All 133 tests passed locally under dash. The new checks cover the budget
+boundary, an undersized VM, saved choices without optional packages, and
+the distinction between standard and explicitly requested login tests.
+The [draft PR](https://github.com/aksulightning/bluemess/pull/9) tracks
+the hosted builds, real login tests and current readings. The manual
+username form test uses a local user in the disposable VM. A joined
+desktop session still requires separate verification.
+
+The preceding candidate on `310dafa` passed the
+[isolated Samba lab](https://github.com/aksulightning/bluemess/actions/runs/51046018934/job/157605910977)
+including a real join, identity lookup, PAM session, private home,
+password-required sudo, revocation and online leave. Its agetty desktop
+used 390.015625, 394.76953125 and 404.8515625 MiB, failing the former
+350 MiB limit. Its [greeter job](https://github.com/aksulightning/bluemess/actions/runs/51046019079/job/157606078972)
+passed SDDM and agetty before timing out at the optional tuigreet prompt.
+
 ## 2026-12-22 — optional Active Directory workstation client
 
 **Draft for review.** The client and tests are implemented. The live domain

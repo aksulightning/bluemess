@@ -1,17 +1,37 @@
-# Debian tuigreet
+# Optional Debian tuigreet
 
-New images install the official Debian `tuigreet` 0.9.1-7 amd64 binary from
-the signed Sid snapshot `20261121T023257Z`. Both installer and target use this
-same snapshot. `build/inputs.env` records the expected version; image assembly
-checks that the installed package matches and that `tuigreet-bme` is absent.
-No local tuigreet patches or Rust package build are applied.
+New Blue Mess installations use SDDM. Standard images omit both greetd and
+tuigreet. Use `sudo bluemess-greeter-switcher agetty` and reboot for the
+supported text login. tty2, tty3 and the serial recovery login stay available.
 
-The command remains `/usr/bin/tuigreet`. New images explicitly select agetty
-text login while this Debian version has a known startup failure. The packaged
-greetd/PAM configuration remains available for the optional tuigreet choice.
-Upgrades preserve saved selections; older installations without a selection
-file retain their legacy tuigreet behavior. The
-switcher option is `tuigreet`, not the former package name `tuigreet-bme`.
+## Optional image and VM test
+
+To include the two packages from the signed snapshot, pass
+`-e BME_WITH_TUIGREET=1` to Docker when running `build/build.sh` in the
+[documented builder](building.md). The optional image still starts SDDM.
+The build checks Debian's pinned `tuigreet` version against `build/inputs.env`,
+the greetd account and PAM stack, and the native OpenRC wrapper.
+
+In a clean checkout with the builder ready, run
+
+```sh
+docker run --rm --privileged -e BME_WITH_TUIGREET=1 -e VERSION=0.1.0-dev -e SOURCE_COMMIT="$(git rev-parse HEAD)" -v "$PWD:/src" bme-builder build/build.sh
+docker run --rm --privileged -v "$PWD:/src" bme-builder -c 'python3 vm/verify.py --greeters-only --with-tuigreet --iso out/blue-mess-edition-0.1.0-dev-amd64.iso --output out/greeter-verification'
+```
+
+The manual greeter workflow also offers a `with_tuigreet` checkbox. It
+builds the optional image and adds the actual tty1 startup, recovery and
+login checks. A failure fails that run. Ordinary pull requests exercise
+SDDM and agetty without requiring the optional packages.
+
+To select the optional greeter on an image that includes it, run
+`sudo bluemess-greeter-switcher tuigreet` and reboot. The pinned 0.9.1-7
+binary has failed to display its prompt. Keep a working recovery console
+and use `sudo bluemess-greeter-switcher sddm` there to restore SDDM on
+the next boot. On an existing system where you separately installed both
+packages, run `sudo dpkg-reconfigure bme-config` to register the native
+service before switching. Saved selections survive upgrades. Older systems
+without a selection file keep the legacy behavior when both programs exist.
 
 ## Existing installations
 
@@ -61,7 +81,7 @@ child's exit status and captured terminal output if Linux reports PTY closure
 as EIO. It retains the delayed cursor replies, keyboard/session IPC and clean-exit
 checks; failures remain failures. The
 greeter workflow exercises the real login-manager transitions. The snapshot
-workflow tests the agetty default and runs the full offline installation, desktop and three-boot memory
+workflow tests the SDDM default and runs the full offline installation, desktop and three-boot memory
 suite on disposable QEMU disks. These checks do not establish physical AMDGPU
 or Libreboot compatibility. Actual outcomes are recorded in [status.md](status.md).
 

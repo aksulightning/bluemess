@@ -11,7 +11,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'build/validate-results.py'
 sys.path.insert(0, str(SCRIPT.parents[1] / 'vm'))
 from benchmark import MEMORY_LIMIT_MIB
 
-MEM_TOTAL_KIB = 1024000
+MEM_TOTAL_KIB = 2097152
 AVAILABLE_AT_LIMIT_KIB = MEM_TOTAL_KIB - MEMORY_LIMIT_MIB * 1024
 
 
@@ -102,7 +102,10 @@ class DeliveryGate(unittest.TestCase):
                     'SwapUsed_kib': 0}
         over_limit = {**at_limit, 'MemAvailable_kib': AVAILABLE_AT_LIMIT_KIB - 1}
         swap_used = {**at_limit, 'SwapUsed_kib': 1}
+        undersized = {**at_limit, 'MemTotal_kib': 1048576, 'MemAvailable_kib': 524288}
         for readings in ([], [over_limit] * 3,
+                         [undersized] * 3,
+                         [{**at_limit, 'MemAvailable_kib': MEM_TOTAL_KIB + 1}] * 3,
                          [at_limit, over_limit, at_limit],
                          [at_limit, swap_used, at_limit]):
             with self.subTest(readings=readings), tempfile.TemporaryDirectory() as tmp:

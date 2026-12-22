@@ -6,8 +6,7 @@ busybox
 bash
 dash
 login
-greetd
-tuigreet
+# The optional text greeter is added by BME_WITH_TUIGREET=1 at build time.
 sddm
 qml6-module-qtquick
 qml6-module-qtqml-workerscript

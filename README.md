@@ -13,7 +13,8 @@ bluemess-domain test
 
 Sign in as `testuser@ad.example.test`. Use `--user joiner` for a delegated
 join account. Domain packages and service activation are opt-in. No group
-receives sudo by default. This feature still needs live domain validation.
+receives sudo by default. The isolated Samba join and PAM tests passed.
+A full desktop login on an enrolled workstation still needs validation.
 Read the [setup, login, recovery and testing guide](docs/active-directory.md)
 before enrolling a workstation.
 
@@ -26,14 +27,11 @@ listed in `/etc/blue-mess/autostart-users`. No OpenRC user service is required.
 All lists start empty. Desktop-only hooks are also available, with separate
 once-per-boot records. See [setup, status, retries and limits](docs/autostart.md).
 
-## Desktop applications and Debian tuigreet
+## Desktop and login
 
-Images install Debian's official `tuigreet` 0.9.1-7 from the signed
-20261121T023257Z Sid snapshot. The temporary `tuigreet-bme` build and local
-patches are retired. New images use agetty text login because the official
-tuigreet still fails its startup check. Existing installations retain their
-saved login-manager choice. See
-[package selection, existing-system migration and validation](docs/tuigreet.md).
+New installations start **SDDM**. Sign in with the account created by the
+installer to open the Blue Mess desktop. Existing installations keep their
+saved login manager. The live installer and recovery consoles use agetty.
 
 New installations use NetworkManager with a tray applet and nmtui. The desktop
 includes the native tools from the original Alpine scripts. Run
@@ -45,14 +43,17 @@ These additions require fresh VM/hardware and memory validation.
 
 ## Login-manager choices
 
-Run `sudo bluemess-greeter-switcher` for a three-option menu, or select directly:
+Run `sudo bluemess-greeter-switcher` for the menu or select a login manager directly.
 
 ```sh
-sudo bluemess-greeter-switcher tuigreet  # optional; known startup failure in the pinned version
-sudo bluemess-greeter-switcher agetty    # default on new images, authenticated text login
-sudo bluemess-greeter-switcher sddm      # graphical Blue Mess login
+sudo bluemess-greeter-switcher sddm
+sudo bluemess-greeter-switcher agetty
 bluemess-greeter-switcher status
 ```
+
+The standard image omits greetd and tuigreet. The
+[optional build and test instructions](docs/tuigreet.md) cover the pinned
+Debian binary's known startup failure and the `tuigreet` switcher option.
 
 The choice takes effect after reboot. Switching does not stop the current
 desktop or login shell. tty2, tty3 and serial recovery remain available;
@@ -70,15 +71,14 @@ qml6-module-qtqml-workerscript qt6-qpa-plugins libgl1-mesa-dri` with
 package before selecting SDDM. See [greeter troubleshooting](docs/troubleshooting.md#switching-login-managers).
 
 
-A minimal Debian Sid amd64 desktop using **native OpenRC**, BusyBox ash, Xorg,
-standalone Openbox, an XFCE panel and power manager, and XFCE Terminal. Agetty
-provides console login on tty1, then `bluemess-desktop start` opens the desktop.
-Desktop auto-start is an explicit per-user setting; normal password login remains.
+Blue Mess runs Debian Sid amd64 with **native OpenRC**, BusyBox ash, Xorg,
+standalone Openbox, an XFCE panel and power manager, and XFCE Terminal.
 
-**Development status:** first implementation. A specific image is validated only
-when its Actions run passes all required checks. Consult
-[the status record](docs/status.md) and that run before using an image. The 350 MiB desktop idle budget is an
-acceptance target, not a measured claim or minimum physical RAM requirement.
+**Development status.** Check [the status record](docs/status.md) and the
+candidate's Actions run before using an image. The
+[desktop benchmark](docs/benchmark.md) requires at most **1024 MiB** of idle
+memory on each of three SDDM boots with no swap use. This limit describes
+measured usage. Minimum physical RAM requirements remain unverified.
 
 ## Download and verify
 
@@ -154,16 +154,17 @@ copy the live environment. Logs appear at the path printed by the installer and
 are also copied to `/var/log/blue-mess/install.log` on success.
 
 After completion, shut down, remove the installation medium, and boot the disk.
-Sign in at the text login prompt on tty1 with the created account. It opens a
-BusyBox ash login shell. Run `bluemess-desktop start` (or `startx`) to open
-the desktop. tty2 and tty3 provide console logins; tty4 displays diagnostics
-and has no login prompt. No other numbered TTY has a login service. The serial
-console remains available for recovery and automated VM verification.
-To start the desktop after future tty1 logins, run `bluemess-desktop auto-start true`
-as your ordinary user, without sudo. Use `bluemess-desktop auto-start false` to
-return to console-only logins, and `bluemess-desktop status` to inspect the setting.
-Auto-start is off by default and never starts X on tty2/tty3, the serial console, SSH,
-or as root. Leaving Openbox returns to the authenticated text console.
+Sign in through SDDM with the account you created. Logging out of Openbox
+returns to the graphical sign-in screen. tty2 and tty3 provide text recovery
+logins, tty4 displays diagnostics, and serial login remains available.
+
+If you selected agetty, sign in on tty1 and run `bluemess-desktop start`
+from your ash shell. To start the desktop after future tty1 logins, run
+`bluemess-desktop auto-start true` as your ordinary user. Use
+`bluemess-desktop auto-start false` to return to console-only logins and
+`bluemess-desktop status` to inspect the setting. The default is off.
+The setting affects only tty1 text login. Exiting Openbox there returns to
+the authenticated shell.
 
 The bottom panel contains APP MENU, the terminal launcher, workspace switcher,
 notification area, power indicator, clock and Window Buttons, in that order.

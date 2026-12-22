@@ -1,4 +1,4 @@
-name: Verify login-manager choices
+name: Verify SDDM and console recovery
 on:
   pull_request:
     paths:
@@ -10,15 +10,22 @@ on:
       - 'tests/**'
       - '.github/workflows/greeter-validation.yml'
   workflow_dispatch:
+    inputs:
+      with_tuigreet:
+        description: Include the optional Debian tuigreet packages and exercise their login path
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: greeter-validation-${{ github.ref }}
+  group: greeter-validation-${{ github.ref }}-${{ inputs.with_tuigreet && 'tuigreet' || 'standard' }}
   cancel-in-progress: true
 jobs:
   greeters:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      BME_WITH_TUIGREET: ${{ inputs.with_tuigreet && '1' || '0' }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
@@ -30,10 +37,13 @@ jobs:
       - name: Static and lifecycle tests under BusyBox ash
         run: docker run --rm -v "$PWD:/src" bme-builder build/check.sh
       - name: Build the candidate installer
-        run: docker run --rm --privileged -e VERSION=0.1.0-greeter-test -e SOURCE_COMMIT="$GITHUB_SHA" -v "$PWD:/src" bme-builder build/build.sh
-      - name: Offline installation and real greeter login matrix
+        run: docker run --rm --privileged -e BME_WITH_TUIGREET -e VERSION=0.1.0-greeter-test -e SOURCE_COMMIT="$GITHUB_SHA" -v "$PWD:/src" bme-builder build/build.sh
+      - name: Offline installation, SDDM sign-in and console recovery
         run: |
-          docker run --rm --privileged -v "$PWD:/src" bme-builder -c 'python3 vm/verify.py --greeters-only --iso out/blue-mess-edition-0.1.0-greeter-test-amd64.iso --output out/greeter-verification'
+          options=()
+          if [[ $BME_WITH_TUIGREET == 1 ]]; then options+=(--with-tuigreet); fi
+          docker run --rm --privileged -v "$PWD:/src" bme-builder -c \
+            'python3 vm/verify.py --greeters-only --iso out/blue-mess-edition-0.1.0-greeter-test-amd64.iso --output out/greeter-verification "$@"' verify "${options[@]}"
       - name: Preserve diagnostics
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

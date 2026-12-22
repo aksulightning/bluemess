@@ -35,9 +35,12 @@ publish a release. Both workflows also support manual dispatch.
 The standalone Debian tuigreet package workflow is disabled and archived at
 `.github/oldworkflows/package-validation.yml`. Its definition and
 `build/check-tuigreet-pty.py` remain available for manual investigation; the
-known binary startup failure is recorded in `docs/status.md`. The full image suite
-now authenticates through agetty, the new-image default. The focused greeter
-matrix tests agetty and SDDM before attempting the optional tuigreet path.
+known binary startup failure is recorded in `docs/status.md`. Both standard
+jobs build without greetd or tuigreet. The snapshot job measures SDDM
+desktops across three reboots. The focused job checks SDDM, the agetty
+fallback, package reconfiguration, repeated sign-ins and local login using
+the manual account form. A manual run can also request the
+[optional tuigreet build and login test](tuigreet.md).
 To run that matrix locally after building the candidate, use:
 
 ```sh

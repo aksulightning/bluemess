@@ -31,7 +31,7 @@ Desktop hooks wait for the first desktop login after reboot. See
   on failure. A candidate ISO existing on disk is not proof it can install or
   meet the memory target. Start with the failed assertion and serial log.
 
-The first reference benchmark measures desktop usage in a 1 GiB VM; installer
+The reference benchmark checks a 1024 MiB limit in a 2 GiB installed VM. Installer
 minimum physical memory and a broad hardware compatibility matrix have not yet
 been established. Installer observations are reported separately by VM tooling.
 
@@ -39,7 +39,7 @@ been established. Installer observations are reported separately by VM tooling.
 
 ### Switching login managers
 
-`sudo bluemess-greeter-switcher` offers tuigreet, agetty (the default on new images) and SDDM.
+`sudo bluemess-greeter-switcher` offers SDDM (the default on new images), agetty and optional tuigreet.
 The equivalent arguments are `tuigreet`, `agetty` and `sddm`; `status` reports
 both the next-boot selection and running services. Reboot when ready to apply
 the selection. The tool does not restart services during an active session.
@@ -70,31 +70,31 @@ the native service directs daemon stderr to tty4 so daemon diagnostics use
 its console fallback without installing a journal service. PAM diagnostics
 remain in system logs. Do not assume an absent journal means SDDM is healthy.
 
-To recover, run `sudo bluemess-greeter-switcher tuigreet` or select `agetty`,
-then reboot. Never manually start a second login manager alongside the first.
+To recover from tty2 or tty3, run `sudo bluemess-greeter-switcher agetty`
+and reboot. Never manually start a second login manager alongside the first.
 If configuration is interrupted, run the switcher again from a recovery login.
 An abandoned switcher lock under `/run/lock` disappears at reboot.
 
 The focused runtime suite is `python3 vm/verify.py --greeters-only --iso ISO
 --output out/greeter-verification` inside the documented privileged builder.
-It installs to a disposable QEMU disk and tests all three choices, graphical
-password authentication, full desktop/audio startup, repeated logout/login,
-reboot persistence and upgrade preservation. Its `greeter-results.json` is
+It installs to a disposable QEMU disk and tests SDDM sign-in, agetty
+recovery, the manual username form, desktop and audio startup, repeated
+logout and login, reboot persistence and upgrade preservation. Its `greeter-results.json` is
 separate from the full release and three-boot RAM acceptance report.
 
 Sign in at the selected text login as your ordinary user on the machine's tty1, then run
 `bluemess-desktop start` from that login. Run `bluemess-session-check`
 from tty1 or an Openbox terminal to inspect that process's session.
 
-If tty1 has no greeter, use tty2, tty3 or the serial console to log in and check
-`rc-service greetd status` and `/var/log/rc.log`. The installed system uses
-`/etc/greetd/blue-mess.toml` for tty1 and Debian's `/etc/pam.d/greetd` for
-authentication. When upgrading an earlier installation, install `greetd`
-and `tuigreet` before configuring the updated `bme-config` package.
-New images use agetty. Package upgrades preserve the saved login-manager
-selection; they do not switch existing users to the new default.
+### Optional tuigreet startup
 
-### Greeter startup readiness and delay
+The standard image omits greetd and tuigreet. See the
+[optional package and VM instructions](tuigreet.md) before selecting them.
+If you selected tuigreet and tty1 stays blank, use tty2, tty3 or serial
+recovery to inspect `rc-service greetd status` and `/var/log/rc.log`.
+Run `sudo bluemess-greeter-switcher sddm` and reboot to restore graphical login.
+The optional service uses `/etc/greetd/blue-mess.toml` and Debian's
+`/etc/pam.d/greetd`.
 
 The native OpenRC service waits up to 15 seconds for `/dev/tty1` to be an
 accessible character device and for elogind to answer a system D-Bus ping.

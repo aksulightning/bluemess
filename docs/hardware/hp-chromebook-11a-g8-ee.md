@@ -24,8 +24,8 @@ modules were also present. The target inventory confirmed Mesa `26.2.6-1` and
 the AMDGPU Xorg driver `25.0.0-1`. See [the validation record](../status.md)
 for source commits, candidate checksums and runtime outcomes.
 
-New targets use agetty text login on tty1. This avoids the known default-startup
-failure of the pinned Debian tuigreet binary; it does not repair tuigreet.
+New targets start SDDM with agetty recovery on tty2 and tty3. The optional
+Debian tuigreet package still has a known startup failure.
 Existing users retain their selection. The optional greeter tests remain in
 place and failures remain visible. Normal boot keeps kernel modesetting enabled.
 
@@ -40,7 +40,7 @@ Record these fields with the candidate's test evidence:
 | USB boot to visible installer login | Not tested on HP |
 | Keyboard, touchpad, internal storage visibility | Not tested on HP |
 | Offline installation and disk-only reboot | Not tested on HP |
-| tty1 password login and Xorg/Openbox session | Not tested on HP |
+| SDDM login, console recovery and Xorg/Openbox session | Not tested on HP |
 | AMDGPU binding / renderer / missing firmware errors | Not tested on HP |
 | Wi-Fi, audio, suspend/resume | Not tested on HP |
 
@@ -58,4 +58,4 @@ Avoid changing ACPI or GPU parameters globally without a reproduced need.
 Automated installation tests use only disposable QEMU disks created by
 `vm/verify.py`. The existing USB and optical tests remain. Installed-disk boot
 now starts with fresh OVMF variables and verifies the removable EFI fallback.
-The physical record above remains separate from the full VM/350 MiB memory gate.
+The physical record above remains separate from the 1024 MiB desktop benchmark.

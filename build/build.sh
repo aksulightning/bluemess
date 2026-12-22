@@ -4,6 +4,10 @@ set -Eeuo pipefail
 trap 'status=$?; printf "Build failed (%s) at line %s: %s\n" "$status" "$LINENO" "$BASH_COMMAND" >&2' ERR
 cd "$(dirname "$0")/.."
 source build/inputs.env
+BME_WITH_TUIGREET=${BME_WITH_TUIGREET:-0}
+[[ $BME_WITH_TUIGREET == 0 || $BME_WITH_TUIGREET == 1 ]] || {
+    echo 'BME_WITH_TUIGREET must be 0 or 1' >&2; exit 2
+}
 VERSION=${VERSION:-0.1.0-dev}
 [[ $VERSION =~ ^[a-zA-Z0-9][a-zA-Z0-9.+~-]*$ ]] || { echo 'Invalid version' >&2; exit 1; }
 [[ $(id -u) == 0 ]] || { echo 'Run inside the documented privileged build container' >&2; exit 1; }
@@ -13,6 +17,7 @@ export DEBIAN_FRONTEND=noninteractive
 mirror="https://snapshot.debian.org/archive/debian/$DEBIAN_SNAPSHOT/"
 printf 'deb [check-valid-until=no] %s sid main non-free-firmware\n' "$mirror" > work/sources.list
 printf '%s\n' "Version: $VERSION" "Architecture: $ARCH" "Snapshot: $DEBIAN_SNAPSHOT" "Source: ${SOURCE_COMMIT:-$(git rev-parse HEAD)}" > out/build-metadata.txt
+printf 'Include optional tuigreet: %s\n' "$BME_WITH_TUIGREET" >> out/build-metadata.txt
 date -u '+Build time: %Y-%m-%dT%H:%M:%SZ' >> out/build-metadata.txt
 dpkg-query -W -f='${Package}\t${Version}\t${Architecture}\n' > out/build-tools.tsv
 cp work/sources.list out/repositories.list
@@ -23,6 +28,9 @@ bootstrap() {
     local -a native_services=(dbus elogind chrony udev)
     [[ ! -e $root ]] || { echo "Refusing reused root: $root" >&2; exit 1; }
     include=$(sed '/^[[:space:]]*#/d; /^[[:space:]]*$/d' "manifests/$role.txt" | paste -sd,)
+    if [[ $role == target && $BME_WITH_TUIGREET == 1 ]]; then
+        include+=,greetd,tuigreet
+    fi
     mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" \
       --include="$include" \
       --aptopt='APT::Install-Recommends "false"' \
@@ -34,8 +42,12 @@ bootstrap() {
     printf '#!/bin/sh\nexit 101\n' > "$root/usr/sbin/policy-rc.d"
     chmod 755 "$root/usr/sbin/policy-rc.d"
     if [[ $role == target ]]; then
-        # The manifest installs Debian's binary through signed APT metadata.
-        [[ $(chroot "$root" dpkg-query -W -f='${db:Status-Status} ${Version}' tuigreet) == "installed $TUIGREET_VERSION" ]]
+        if [[ $BME_WITH_TUIGREET == 1 ]]; then
+            [[ $(chroot "$root" dpkg-query -W -f='${db:Status-Status} ${Version}' tuigreet) == "installed $TUIGREET_VERSION" ]]
+            [[ -x $root/usr/sbin/greetd && -x $root/usr/bin/tuigreet ]]
+        elif [[ -e $root/usr/sbin/greetd || -e $root/usr/bin/tuigreet ]]; then
+            echo 'Optional greeter installed without BME_WITH_TUIGREET=1' >&2; exit 1
+        fi
         if chroot "$root" dpkg-query -W -f='${db:Status-Status}\n' tuigreet-bme 2>/dev/null | grep -x installed >/dev/null; then
             echo 'Temporary tuigreet-bme package must not be present in new images' >&2; exit 1
         fi
@@ -56,18 +68,23 @@ bootstrap() {
     [[ ! -s out/logs/$role-helper-verify.log ]]
     grep -Eq '^[[:space:]]*session[[:space:]]+optional[[:space:]]+pam_elogind[.]so([[:space:]]|$)' "$root/etc/pam.d/common-session"
     if [[ $role == target ]]; then
-        native_services+=(greetd sddm network-manager)
-        [[ -x $root/usr/bin/tuigreet ]]
+        native_services+=(sddm network-manager)
+        if [[ $BME_WITH_TUIGREET == 1 ]]; then
+            native_services+=(greetd)
+            grep -Eq '^[[:space:]]*@include[[:space:]]+common-session[[:space:]]*$' "$root/etc/pam.d/greetd"
+            chroot "$root" getent passwd _greetd >/dev/null
+        fi
         for program in nmcli nmtui nm-applet xfsettingsd xdg-user-dirs-update flatpak podman; do
             chroot "$root" /bin/sh -c 'command -v "$1"' sh "$program"
         done
         [[ -L $root/etc/runlevels/default/network-manager ]]
         [[ ! -L $root/etc/runlevels/default/bme-network ]]
         chroot "$root" /usr/lib/blue-mess/sddm-check
-        chroot "$root" /usr/bin/bluemess-greeter-switcher status | grep -x 'Next boot: agetty'
-        [[ ! -L $root/etc/runlevels/default/sddm ]]
+        chroot "$root" /usr/bin/bluemess-greeter-switcher status | grep -x 'Next boot: sddm'
+        [[ $(readlink "$root/etc/runlevels/default/sddm") == /etc/init.d/sddm ]]
         [[ ! -L $root/etc/runlevels/default/greetd ]]
-        [[ $(readlink "$root/etc/runlevels/default/bme-getty.tty1") == /etc/init.d/bme-getty.tty1 ]]
+        [[ ! -L $root/etc/runlevels/default/bme-getty.tty1 ]]
+        [[ $(cat "$root/etc/X11/default-display-manager") == /usr/bin/sddm ]]
         grep -Eq '^[[:space:]]*@include[[:space:]]+common-session[[:space:]]*$' "$root/etc/pam.d/sddm"
         grep -Eq '^[[:space:]]*@include[[:space:]]+common-session[[:space:]]*$' "$root/etc/pam.d/sddm-greeter"
         for program in pipewire pw-cli pw-play pipewire-pulse wireplumber wpctl pactl pavucontrol; do
@@ -76,8 +93,6 @@ bootstrap() {
         [[ -s $root/usr/share/sounds/alsa/Front_Center.wav ]]
         [[ -d $root/usr/share/alsa/ucm2 ]]
         [[ -f $root/etc/default/grub.d/90-blue-mess.cfg ]]
-        grep -Eq '^[[:space:]]*@include[[:space:]]+common-session[[:space:]]*$' "$root/etc/pam.d/greetd"
-        chroot "$root" getent passwd _greetd >/dev/null
     fi
     # Debian's LSB adapter would bypass native service command definitions if
     # an INIT INFO header accidentally appears in these openrc-run scripts.
@@ -96,6 +111,7 @@ bootstrap() {
             if [ "$1" = installer ]; then
                 case ${service##*/} in greetd|sddm|network-manager) continue ;; esac
             fi
+            if [ "${service##*/}" = greetd ] && [ "$2" = 0 ]; then continue; fi
             command=
             RC_SVCNAME=${service##*/}
             export RC_SVCNAME
@@ -108,7 +124,7 @@ bootstrap() {
                 printf "%s\t%s\n" "$RC_SVCNAME" "$command"
             fi
         done
-    ' ash "$role" > "out/logs/$role-service-commands.log"
+    ' ash "$role" "$BME_WITH_TUIGREET" > "out/logs/$role-service-commands.log"
     [[ $(readlink "$root/bin/sh") == dash ]]
     [[ -x $root/usr/sbin/openrc-init && -x $root/bin/bash ]]
     for applet in ash udhcpc syslogd klogd logger; do chroot "$root" busybox --list | grep -x "$applet" >/dev/null; done

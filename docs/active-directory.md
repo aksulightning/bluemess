@@ -1,8 +1,9 @@
 # Active Directory workstations
 
 This optional client targets Microsoft AD and Samba AD on an installed
-Blue Mess amd64 workstation. Live joins, offline sign-in, GPO application
-and desktop sessions still need verification on both implementations.
+Blue Mess amd64 workstation. An isolated Samba lab verified joining, PAM, first homes, sudo and removal.
+Desktop sign-in on an enrolled workstation, offline authentication, GPO
+denials and Microsoft AD still need verification.
 Schedule a maintenance window and retain a tested local administrator.
 Use an isolated lab before enrolling a production machine.
 
@@ -122,7 +123,8 @@ renewal and keytab access on the specific Sid version.
 
 ## Login and desktop
 
-Type `testuser@ad.example.test` at agetty or in the SDDM account field.
+On new installations type `testuser@ad.example.test` in the SDDM account
+field after enrollment. Agetty accepts the same name when selected.
 On tty1 use `bluemess-desktop start` or enable `bluemess-desktop auto-start true`
 as the signed-in user for later tty1 logins. SDDM starts the Blue Mess
 Xsession directly. The stock embedded theme presents only a list of users.

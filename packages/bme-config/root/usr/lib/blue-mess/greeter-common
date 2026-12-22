@@ -2,8 +2,13 @@
 greeter_selected() {
     if [ -f /etc/blue-mess/greeter ]; then
         selection=$(cat /etc/blue-mess/greeter) || return 1
-    else
+    elif [ -x /usr/sbin/greetd ] && [ -x /usr/bin/tuigreet ]; then
+        # A legacy installation may predate the selection file.
         selection=tuigreet
+    elif [ -x /usr/bin/sddm ]; then
+        selection=sddm
+    else
+        selection=agetty
     fi
     case $selection in tuigreet|agetty|sddm) printf '%s\n' "$selection" ;;
         *) echo 'Invalid /etc/blue-mess/greeter; expected tuigreet, agetty or sddm.' >&2; return 1 ;;
