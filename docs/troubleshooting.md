@@ -62,6 +62,14 @@ OpenRC owns the daemon and power commands. Systemd PID 1 and Plasma are not
 installed. Existing local `/etc/sddm.conf` settings have higher precedence;
 inspect them if the displayed behavior differs from the packaged defaults.
 
+On an older system missing SDDM, install the graphical login packages
+and update `bme-config` before selecting SDDM.
+
+```sh
+sudo apt-get install --no-install-recommends sddm qml6-module-qtquick \
+  qml6-module-qtqml-workerscript qt6-qpa-plugins libgl1-mesa-dri
+```
+
 For a failed graphical login, use tty2/tty3 and check `rc-service sddm status`,
 tty4 daemon diagnostics, `/var/log/rc.log`, `/var/log/Xorg.*.log`,
 `~/.local/share/sddm/xorg-session.log` and
@@ -182,6 +190,29 @@ skipped the group assignments in Debian's device rules, including
 `command_args="--resolve-names=never"` line and reboot to apply Debian's
 default name resolution and recreate the device nodes.
 [Debian udev manual](https://manpages.debian.org/unstable/udev/systemd-udevd.8.en.html)
+
+## Desktop preferences after an upgrade
+
+Upgrades preserve existing panel layouts and keyboard shortcuts. To add
+the **APP MENU** button, install `xfce4-whiskermenu-plugin` and run
+`xfce4-panel --add=whiskermenu` from your desktop terminal as your regular
+user. In the menu properties, choose a title-only button and enter
+`APP MENU`. In Panel Preferences → Items, move Whisker Menu first and
+Window Buttons last. Remove the old Applications Menu if it is still present.
+
+To use XFCE Terminal, install `xfce4-terminal` and run
+`sudo update-alternatives --config x-terminal-emulator`. For panel and
+Openbox shortcuts that specify their own terminal, use
+`xfce4-terminal --execute /usr/bin/ash -l`.
+
+New accounts leave F10 available to terminal applications and disable
+the unsafe-paste warning. To apply either preference to an existing account,
+run the corresponding command as your regular user.
+
+```sh
+xfconf-query -c xfce4-terminal -p /misc-show-unsafe-paste-dialog --create -t bool -s false
+xfconf-query -c xfce4-terminal -p /shortcuts-no-menukey --create -t bool -s true
+```
 
 ## NVIDIA driver loads but Xorg fails
 
