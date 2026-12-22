@@ -62,5 +62,5 @@ users should verify their own entries in /etc/subuid and /etc/subgid. Do not
 assign the same hard-coded range to multiple users.
 
 The expanded application selection changes ISO size and potentially idle RAM.
-The existing 350 MiB acceptance target is unchanged and must be remeasured with
-all normal services running; it is not a result established by this change.
+Measure the 1024 MiB idle desktop budget on all three SDDM boots with the
+normal services running. See the [benchmark procedure](benchmark.md).

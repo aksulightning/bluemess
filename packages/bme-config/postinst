@@ -53,7 +53,8 @@ configure)
             [ ! -L "$link" ] || rm -f "$link"
         done
         if [ ! -L /etc/runlevels/default/bme-media ] &&
-            [ -x /usr/sbin/greetd ] && [ -x /usr/bin/tuigreet ]; then
+            { [ -f /etc/blue-mess/greeter ] || [ -x /usr/bin/sddm ] ||
+              { [ -x /usr/sbin/greetd ] && [ -x /usr/bin/tuigreet ]; }; }; then
             /usr/bin/bluemess-greeter-switcher --sync
         fi
         # Image construction generates GRUB after installing the bootloader.

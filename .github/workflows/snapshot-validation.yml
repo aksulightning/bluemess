@@ -32,6 +32,8 @@ jobs:
           docker image inspect bme-builder > out/builder-image.json
       - name: Static and lifecycle checks
         run: docker run --rm -v "$PWD:/src" bme-builder build/check.sh
+      - name: Validate optional AD packages in a disposable Sid root
+        run: docker run --rm --privileged -v "$PWD:/src:ro" bme-builder build/check-domain.sh
       - name: Build snapshot candidate
         run: docker run --rm --privileged -e VERSION=0.1.0-snapshot-test -e SOURCE_COMMIT="$GITHUB_SHA" -v "$PWD:/src" bme-builder build/build.sh
       - name: Full offline installation, desktop and three-boot memory suite

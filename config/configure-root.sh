@@ -32,6 +32,8 @@ done
 ln -s /etc/init.d/bme-mount-ro "$root/etc/runlevels/shutdown/bme-mount-ro"
 for port in tty1 tty2 tty3 ttyS0; do
     ln -sfn /etc/init.d/bme-getty "$root/etc/init.d/bme-getty.$port"
+    # Keep tty1 available for the text fallback without competing with SDDM.
+    if [ "$role" = target ] && [ "$port" = tty1 ]; then continue; fi
     ln -s "/etc/init.d/bme-getty.$port" "$root/etc/runlevels/default/bme-getty.$port"
 done
 cat >> "$root/etc/rc.conf" <<'RC'
@@ -54,10 +56,8 @@ if [ "$role" = target ]; then
     touch "$root/var/lib/blue-mess/autostart-integrated"
     # Select the packaged Debian wrapper only while constructing a new image.
     chroot "$root" update-alternatives --set x-terminal-emulator /usr/bin/xfce4-terminal.wrapper
-    test -x "$root/etc/init.d/greetd"
-    # New images use the working text login. Package upgrades continue to sync
-    # their saved selection; greeter-common retains the legacy tuigreet fallback.
-    printf 'agetty\n' > "$root/etc/blue-mess/greeter"
+    # Set a new installation's choice only here. Package upgrades retain it.
+    printf 'sddm\n' > "$root/etc/blue-mess/greeter"
     chroot "$root" /usr/bin/bluemess-greeter-switcher --sync
     sed -i 's/^CriticalPowerAction=.*/CriticalPowerAction=PowerOff/' "$root/etc/UPower/UPower.conf"
 fi

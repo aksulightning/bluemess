@@ -11,7 +11,7 @@ SHELL = shlex.split(os.environ.get('BME_TEST_SHELL', 'dash'))
 
 
 class ConsoleLayout(unittest.TestCase):
-    def test_target_and_installer_have_only_three_virtual_login_consoles(self):
+    def test_only_installer_enables_tty1_by_default_and_recovery_stays_available(self):
         for role in ('target', 'installer'):
             with self.subTest(role=role), tempfile.TemporaryDirectory() as tmp:
                 base = Path(tmp)
@@ -20,32 +20,42 @@ class ConsoleLayout(unittest.TestCase):
                     (root / folder).mkdir(parents=True)
                 (root / 'etc/UPower/UPower.conf').write_text('CriticalPowerAction=HybridSleep\n')
                 (root / 'usr/share/blue-mess/os-release').write_text('ID=bluemess\n')
-                (root / 'etc/init.d/greetd').touch()
-                (root / 'etc/init.d/greetd').chmod(0o755)
                 binary = base / 'bin'
                 binary.mkdir()
                 # All runtime interpreter checks belong to the real image build.
                 stub = binary / 'chroot'
-                stub.write_text('#!/bin/sh\nexit 0\n')
+                stub.write_text('#!/bin/sh\nif [ "$2" = /usr/bin/bluemess-greeter-switcher ]; then\n'
+                                '  test "$3" = --sync && test "$(cat "$1/etc/blue-mess/greeter")" = sddm || exit 1\n'
+                                '  ln -s /etc/init.d/sddm "$1/etc/runlevels/default/sddm"\nfi\n')
                 stub.chmod(0o755)
                 result = subprocess.run(SHELL + [str(ROOT / 'config/configure-root.sh'), str(root), role],
                                         env=dict(os.environ, PATH=str(binary) + ':' + os.environ['PATH']),
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 links = {p.name for p in (root / 'etc/runlevels/default').iterdir()}
-                expected = {'bme-getty.tty1', 'bme-getty.tty2', 'bme-getty.tty3', 'bme-getty.ttyS0'}
+                expected = {'bme-getty.tty2', 'bme-getty.tty3', 'bme-getty.ttyS0'}
                 if role == 'installer':
+                    expected.add('bme-getty.tty1')
+                    self.assertNotIn('sddm', links)
                     self.assertIn('bme-console', links)
                     self.assertIn('bme-network', links)
                     self.assertNotIn('network-manager', links)
                     self.assertNotIn('greetd', links)
                 else:
                     self.assertNotIn('greetd', links)
-                    self.assertEqual((root / 'etc/blue-mess/greeter').read_text(), 'agetty\n')
+                    self.assertIn('sddm', links)
+                    self.assertTrue((root / 'etc/init.d/bme-getty.tty1').is_symlink())
+                    self.assertEqual((root / 'etc/blue-mess/greeter').read_text(), 'sddm\n')
                     self.assertIn('network-manager', links)
                     self.assertNotIn('bme-network', links)
                 self.assertEqual({p for p in links if p.startswith('bme-getty.')}, expected)
                 self.assertFalse((root / 'etc/init.d/bme-getty.tty4').exists())
+
+    def test_target_manifest_does_not_require_optional_text_greeter(self):
+        packages = (ROOT / 'manifests/target.txt').read_text().splitlines()
+        self.assertIn('sddm', packages)
+        self.assertNotIn('greetd', packages)
+        self.assertNotIn('tuigreet', packages)
 
     def test_grub_routes_console_to_tty4_and_preserves_other_arguments(self):
         config = ROOT / 'packages/bme-config/root/etc/default/grub.d/90-blue-mess.cfg'

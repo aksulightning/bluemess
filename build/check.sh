@@ -13,6 +13,10 @@ BME_TEST_SHELL='busybox ash' python3 -m unittest discover -s tests -v
 # POSIX shell dialect checks, with only sourced-file discovery disabled.
 shellcheck -s ash -e SC1091 installer/bme-install installer/lib/install.sh
 
+busybox ash -n packages/bme-config/root/usr/bin/bluemess-domain
+busybox ash -n packages/bme-config/root/usr/share/blue-mess/domain/sssd
+shellcheck -s ash packages/bme-config/root/usr/bin/bluemess-domain
+
 # The desktop entry points are shipped without a .sh extension.
 for script in \
     packages/bme-config/root/usr/bin/bluemess-autostart \

@@ -1,0 +1,10 @@
+[SddmGreeterTheme]
+Name=Blue Mess domain login
+Description=Manual local and domain sign-in
+Author=Blue Mess Edition contributors
+License=MIT
+Type=sddm-theme
+Version=1.0
+MainScript=Main.qml
+ConfigFile=theme.conf
+QtVersion=6

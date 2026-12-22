@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'vm'))
 import verify
 import greeters
+import autostart
 
 SHELL = shlex.split(os.environ.get('BME_TEST_SHELL', 'dash'))
 
@@ -113,6 +114,42 @@ echo 'status: started'
             greeters.sddm_prompt(guest, self.root, 'test')
         self.assertEqual(events, ['sddm', 'assertions'])
         ready.assert_called_once_with(guest)
+
+    def test_graphical_boot_is_primary_and_agetty_is_selected_explicitly(self):
+        for choice, service in (('sddm', 'sddm'), ('agetty', 'bme-getty.tty1')):
+            with self.subTest(choice=choice), patch.object(verify, 'wait_for_service') as wait:
+                guest = Mock()
+                guest.run.return_value = 'fixture'
+                args = {} if choice == 'sddm' else {'greeter': choice}
+                verify.root_state(guest, self.root, 'test', **args)
+                self.assertEqual(wait.call_args_list[0].args, (guest, service))
+                self.assertIn(f'owner={service}\n', guest.run.call_args.args[0])
+
+    def test_tuigreet_is_opt_in_and_explicit_failures_propagate(self):
+        guest = Mock()
+        guest.run.return_value = 'fixture'
+        with patch.object(greeters, 'sddm_prompt'), patch.object(greeters, 'text_login_recovery'), \
+                patch.object(greeters, 'wait_for_service'), patch.object(greeters, 'desktop'), \
+                patch.object(greeters, 'logout_sddm'), patch.object(greeters.time, 'sleep'), \
+                patch.object(autostart, 'prepare'), patch.object(autostart, 'check_boot'), \
+                patch.object(autostart, 'check_desktop'), \
+                patch.object(greeters, 'sddm_login', return_value=('fixture', {})) as login, \
+                patch.object(greeters, 'verify_tuigreet', side_effect=verify.Failure('optional failed')) as optional:
+            greeters.verify_choices(guest, 'fixture', self.root, {'checks': []})
+            optional.assert_not_called()
+            guest.poweroff.assert_called_once()
+            self.assertEqual([call.args[3] for call in login.call_args_list],
+                             ['first', 'return', 'repeat', 'manual'])
+            self.assertTrue(login.call_args.kwargs['manual'])
+            with self.assertRaisesRegex(verify.Failure, 'optional failed'):
+                greeters.verify_choices(guest, 'fixture', self.root, {'checks': []}, with_tuigreet=True)
+            optional.assert_called_once()
+
+    def test_tuigreet_flag_cannot_modify_the_memory_run(self):
+        with patch.object(sys, 'argv', ['verify.py', '--iso', 'unused.iso', '--with-tuigreet']), \
+                patch.object(sys, 'stderr'), self.assertRaises(SystemExit) as failure:
+            verify.main()
+        self.assertEqual(failure.exception.code, 2)
 
 
 if __name__ == '__main__':

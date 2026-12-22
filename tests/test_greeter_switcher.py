@@ -90,6 +90,21 @@ exec /bin/mv "$@"
         self.assertEqual(self.run_command('--sync').returncode, 0)
         self.selected('tuigreet')
 
+    def test_no_optional_packages_required_for_sddm_and_recovery(self):
+        for path in ('usr/bin/tuigreet', 'usr/sbin/greetd', 'etc/init.d/greetd'):
+            (self.root / path).unlink()
+        self.executable('usr/bin/sddm')
+        self.assertEqual(self.run_command('--sync').returncode, 0)
+        self.selected('sddm')
+        refused = self.run_command('tuigreet')
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Install optional greetd and tuigreet', refused.stderr)
+        self.selected('sddm')
+        for choice in ('agetty', 'sddm'):
+            self.assertEqual(self.run_command(choice).returncode, 0)
+            self.assertEqual(self.run_command('--sync').returncode, 0)
+            self.selected(choice)
+
     def test_status_distinguishes_running_service_from_next_boot(self):
         self.assertEqual(self.run_command('sddm').returncode, 0)
         status = self.run_command('status', RUNNING='greetd', FAKE_UID='1000')

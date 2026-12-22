@@ -2,7 +2,14 @@
 from decimal import Decimal
 
 
-MEMORY_LIMIT_MIB = 350
+MEMORY_LIMIT_MIB = 1024
+
+
+def within_budget(total_kib, available_kib, swap_used_kib):
+    # A guest whose entire usable RAM fits in the budget cannot exercise it.
+    limit_kib = MEMORY_LIMIT_MIB * 1024
+    return (total_kib > limit_kib and 0 <= available_kib <= total_kib
+            and total_kib - available_kib <= limit_kib and swap_used_kib == 0)
 
 
 def parse_meminfo(text):
@@ -26,7 +33,7 @@ def parse_meminfo(text):
     return {'MemTotal_kib': values['MemTotal'],
             'MemAvailable_kib': values['MemAvailable'],
             'SwapUsed_kib': swap_used, 'used_MiB': str(used),
-            'accepted': used <= Decimal(MEMORY_LIMIT_MIB) and swap_used == 0}
+            'accepted': within_budget(values['MemTotal'], values['MemAvailable'], swap_used)}
 
 
 def summarize(readings):
