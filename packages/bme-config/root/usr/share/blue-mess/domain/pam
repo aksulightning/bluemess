@@ -1,0 +1,25 @@
+Name: Blue Mess Active Directory
+Default: no
+Priority: 128
+Auth-Type: Primary
+Auth:
+	[success=2 default=ignore]	pam_localuser.so
+	[success=ignore default=1]	pam_succeed_if.so quiet home =~ /home/*@DOMAIN
+	[success=end default=ignore]	pam_sss.so use_first_pass
+Account-Type: Additional
+Account:
+	[success=2 default=ignore]	pam_localuser.so
+	[success=1 default=ignore]	pam_succeed_if.so quiet home !~ /home/*@DOMAIN
+	required	pam_sss.so
+Password-Type: Primary
+Password:
+	[success=2 default=ignore]	pam_localuser.so
+	[success=ignore default=1]	pam_succeed_if.so quiet home =~ /home/*@DOMAIN
+	[success=end default=ignore]	pam_sss.so use_authtok
+Session-Type: Additional
+Session-Interactive-Only: yes
+Session:
+	[success=3 default=ignore]	pam_localuser.so
+	[success=2 default=ignore]	pam_succeed_if.so quiet home !~ /home/*@DOMAIN
+	optional	pam_sss.so
+	required	pam_mkhomedir.so skel=/etc/skel umask=0077

@@ -50,6 +50,23 @@ elogind rather than assuming tty1. The console choices retain their tty1 guard.
 
 The kernel udev daemon may have `systemd` in its filename. That is permitted: it is a device helper rather than a system or user service manager. Runtime verification must assert `/proc/1/exe`, service state and actual processes.
 
+## Optional workstation identity
+
+[Active Directory enrollment](active-directory.md) is a runtime operation
+on an installed target. Neither manifest selects the domain packages.
+The ash command invokes isolated standard-library Python for validated
+process arguments, DNS probes, durable state and file operations. Python
+is already required by the desktop and by Debian's SSSD stack. No Python
+daemon or login-time script is added.
+
+Only after opt-in does the utility divert the vendor SSSD entry point,
+install a native supervised service, enable a Debian PAM profile and add
+SSS lookups after local files. The domain service is ordered after networking
+and chrony, with no online dependency for cached sign-ins. A first session
+uses the packaged skeleton already in `/etc/skel`. Joined systems with
+the stock SDDM theme get manual username entry. The existing Xsession,
+elogind seat, desktop and power policy continue to own the session.
+
 ## Networking, firmware and audio
 
 New targets use a native OpenRC `network-manager` service, with internal DHCP,

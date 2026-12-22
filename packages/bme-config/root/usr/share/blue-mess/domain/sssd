@@ -1,0 +1,23 @@
+#!/sbin/openrc-run
+# Installed only for a managed enrollment. Keep Debian LSB metadata separate.
+description="Blue Mess domain identity and authentication"
+command=/usr/sbin/sssd
+command_args="-i --logger=files"
+supervisor=supervise-daemon
+pidfile=/run/bme-sssd.pid
+respawn_delay=5
+respawn_max=4
+respawn_period=60
+retry="TERM/30/KILL/5"
+output_logger="exec /usr/bin/busybox logger -t sssd"
+error_logger="exec /usr/bin/busybox logger -t sssd"
+depend() {
+    need bme-boot bme-syslog dbus
+    # Offline cached logins must not depend on an online network.
+    after network-manager chrony
+    before greetd sddm bme-getty.tty1 bme-getty.tty2 bme-getty.tty3
+}
+start_pre() {
+    [ -s /etc/sssd/sssd.conf ] && [ -s /etc/krb5.keytab ] || return 1
+    /usr/sbin/sssctl config-check >/dev/null
+}

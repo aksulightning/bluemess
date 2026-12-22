@@ -1,0 +1,39 @@
+#!/usr/bin/ash
+# The desktop already includes Python. Use isolated mode for the privileged
+# file, process, network and rollback operations. Never search the caller's PATH.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+umask 077
+case "${1:-}" in
+    --version)
+        [ "$#" -eq 1 ] || exit 2
+        echo 'bluemess-domain 1.0'
+        exit 0 ;;
+    help|--help|-h|'')
+        [ "$#" -le 1 ] || exit 2
+        cat <<'HELP'
+Usage: bluemess-domain COMMAND [OPTIONS]
+  discover DOMAIN [--server FQDN]
+  join DOMAIN [--user ACCOUNT] [--server FQDN] [--short-names]
+              [--test-user ACCOUNT] [--login-group-dn DN] [--allow-domain-admins]
+  status [--sanitized]
+  test [--user ACCOUNT] [--sanitized]
+  repair
+  sudo allow GROUP | sudo deny GROUP | sudo list
+  leave [--user ACCOUNT | --local-only]
+  help | --help | --version
+
+Run join, leave, repair and sudo changes as root on an installed workstation.
+Discover, status, test and sudo list are read-only for ordinary users.
+Run status or test as root to verify the machine credentials and local policy.
+Use a delegated account with --user (default Administrator). Only adcli
+prompts for its password. Use user@domain for login unless --short-names
+was selected. Short names require a separate, non-overlapping namespace.
+HELP
+        exit 0 ;;
+    discover|join|status|test|repair|sudo|leave) ;;
+    *) echo 'Unknown command. Run bluemess-domain help.' >&2; exit 2 ;;
+esac
+[ -x /usr/bin/python3 ] || { echo 'Run on the installed Blue Mess desktop.' >&2; exit 3; }
+exec /usr/bin/python3 -I -B -S /usr/lib/blue-mess/domain/main.py "$@"

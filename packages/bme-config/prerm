@@ -2,6 +2,10 @@
 set -eu
 case "$1" in
 remove|deconfigure)
+    if [ -e /var/lib/blue-mess/domain/state.json ]; then
+        echo 'Run bluemess-domain leave before removing the active domain integration.' >&2
+        exit 1
+    fi
     # Preserve administrator scripts and attempt records on package removal.
     if [ -L /etc/runlevels/default/bme-autostart ]; then
         rc-update del bme-autostart default

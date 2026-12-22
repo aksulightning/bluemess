@@ -1,5 +1,22 @@
 # Blue Mess Edition
 
+## Optional Active Directory login
+
+On an installed workstation with AD DNS, synchronized time and a unique
+hostname, keep a local sudo session open and run
+
+```sh
+sudo bluemess-domain join ad.example.test
+bluemess-domain status
+bluemess-domain test
+```
+
+Sign in as `testuser@ad.example.test`. Use `--user joiner` for a delegated
+join account. Domain packages and service activation are opt-in. No group
+receives sudo by default. This feature still needs live domain validation.
+Read the [setup, login, recovery and testing guide](docs/active-directory.md)
+before enrolling a workstation.
+
 ## Commands at every boot
 
 The `bme-autostart` system OpenRC service runs custom commands once per boot,

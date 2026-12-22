@@ -1,5 +1,64 @@
 # Implementation record
 
+## 2026-12-22 — optional Active Directory workstation client
+
+**Draft for review.** The client and tests are implemented. The live domain
+and reboot acceptance checks are outstanding. See the [operator guide and
+lab checklist](active-directory.md).
+
+- `packages/bme-config/root/usr/bin/bluemess-domain` is the ash entry
+  point. The `usr/lib/blue-mess/domain/` helpers use isolated Python and
+  standard-library file, locking, process and socket APIs. The desktop
+  already includes this interpreter. They handle optional APT installation,
+  DNS discovery, clock and controller checks, direct adcli enrollment,
+  diagnostics, repair, group-based sudo and removal.
+- `usr/share/blue-mess/domain/` contains the inactive OpenRC service,
+  separate insserv metadata and Debian PAM profile. Enrollment enables
+  SSSD AD with GPO enforcement, NSS, Kerberos and first-session home
+  creation from the installed skeleton. `usr/share/sddm/themes/blue-mess-domain/`
+  adds manual username entry without directory enumeration. No desktop
+  session commands, local groups or default login manager changed.
+- `packages/bme-config/prerm` protects active enrollments on package
+  removal. No manifest, init provider, image package dependency or
+  default runlevel changed. The utility checks APT removals, upgrades and
+  incompatible init packages before offering installation.
+- Enrollment requires a dedicated keytab and SSSD configuration. adcli
+  prompts directly. No administrator password is handled by the client.
+  Root-owned state tracks files and interruptions. Leave checks ownership
+  and preserves homes. Sudo rules are opt-in, validated, numeric and
+  password-required. Local rollback cannot undo a remote AD change.
+  Only fictional infrastructure appears in the new examples and fixtures.
+- `build/check.sh`, `build/check-domain.sh` and `tests/test_domain.py`
+  cover syntax, package testing and lifecycle cases. The README, architecture
+  page and operator guide describe deployment and recovery.
+
+### Local results
+
+- 126 tests passed under dash, including 21 domain tests. Network, package,
+  enrollment, SSSD, service and sudo interactions in the lifecycle cases
+  were simulated. The Debian PAM round trip used the real local
+  `pam-auth-update` with an isolated root and separate debconf database.
+- Built and inspected the Debian package with `dpkg-deb`, checked the ash
+  entry point with dash, checked the host scripts with Bash and verified
+  the privilege refusal. Qt 6 loaded the form offscreen and a mock greeter
+  exercised submission and clearing the password on failure.
+- Reviewed Sid package metadata, init file placement, upstream login
+  behavior and the repository's diversion pattern. The exact pinned
+  package set and its installed SSSD init script still need the disposable
+  builder check. That check validates the vendor script and diversion,
+  SSSD settings, PAM activation and sudo syntax.
+
+### Remaining verification
+
+BusyBox, ShellCheck, Docker and QEMU were unavailable in this workspace.
+The signed Sid package check, ISO and VM suite, live Samba and Microsoft
+AD joins, policy enforcement, account renewal, failover and remote removal
+were not run locally. Real console, SDDM, SSH, sudo, home creation, cached
+authentication, local recovery and reboot persistence still need isolated
+testing. The stock greeter requires the new manual form for unlisted
+accounts. Custom themes and nonstandard PAM or multiple identity providers
+need site review. No release or live compatibility claim is made here.
+
 ## 2026-11-22: disable standalone tuigreet package validation
 
 At the user's request, moved `.github/workflows/package-validation.yml` to
