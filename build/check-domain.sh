@@ -70,6 +70,9 @@ mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" \
     --aptopt='APT::Install-Recommends "false"' \
     --aptopt='APT::Install-Suggests "false"' \
     sid "$dc" "deb [check-valid-until=no] $mirror sid main"
+# Mirror configure-root's clean target runlevels. Debian's SSSD postinst
+# may register its vendor script when preinstalled into a test root.
+find "$root/etc/runlevels" -mindepth 2 -maxdepth 2 -type l -name sssd -delete
 cp -a "$payload/usr/share/blue-mess/skel/." "$root/etc/skel/"
 unshare --net --uts --pid --mount --fork --mount-proc --kill-child \
     python3 -B build/domain-lab.py "$scratch"

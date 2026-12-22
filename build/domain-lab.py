@@ -1,5 +1,6 @@
 """Live AD smoke test in two disposable chroots. Called only by check-domain.sh."""
 import os
+import re
 from pathlib import Path
 import secrets
 import signal
@@ -54,6 +55,8 @@ ad.start = launch
 try:
     print('STEP discovery', flush=True)
     host.discover(domain)
+    print('STEP preflight', flush=True)
+    ad.check_fresh(False)
     print('STEP enrollment', flush=True)
     ad.dispatch(ad.parse(['join', domain, '--test-user', 'testuser']))
     state = ad.load(p.STATE)
@@ -121,7 +124,7 @@ def exercise(root, admin, user):
     try:
         # Never print an exception containing a terminal buffer. Only fixed
         # milestones and known failure categories may appear in CI.
-        steps = ("discovery", "enrollment", "identity", "authentication", "skeleton",
+        steps = ("discovery", "preflight", "enrollment", "identity", "authentication", "skeleton",
                  "authorization", "removal", "done")
         while True:
             event = child.expect([r"STEP ([a-z]+)", r"\[y/N\]", r"(?i)password(?: for [^\r\n:]+)?:",
@@ -142,7 +145,16 @@ def exercise(root, admin, user):
                 raise RuntimeError
         child.close()
         if child.exitstatus != 0 or step != "done" or prompts != 3:
-            for marker in ("DNS discovery failed", "Offline or no usable controller", "Access denied",
+            # Expose source line numbers, never arbitrary traceback text.
+            for source, line in re.findall(r'File "(?:/usr/lib/blue-mess/domain/)?(main.py|host.py|policy.py|<string>)", line ([0-9]+)', child.before):
+                print("Client check location", source, line, flush=True)
+            for marker in ("Refusing to take ownership", "provider, cache, service or diversion",
+                           "Require a local Debian PAM", "Check libpam-elogind", "Require files first",
+                           "Duplicate NSS", "Unknown option", "Invalid argument", "already exists",
+                           "Unsafe file", "Invalid command", "administrator", "not synchronized",
+                           "No credentials", "Unrecognized, modified", "Operation not permitted",
+                           "Unsafe or empty", "AD operation failed", "Invalid configuration",
+                           "DNS discovery failed", "Offline or no usable controller", "Access denied",
                            "adcli: couldn't", "Machine authentication failed", "Machine principal is missing",
                            "Cannot resolve", "PAM declined", "Authentication failure", "Permission denied",
                            "Cannot verify a unique domain group", "No such file or directory",
@@ -214,5 +226,6 @@ def lab():
 if __name__ == "__main__":
     try:
         lab()
-    except Exception:
+    except Exception as error:
+        print("Isolated check exception type", type(error).__name__, flush=True)
         raise SystemExit("Isolated Samba test failed. Terminal output suppressed.") from None
