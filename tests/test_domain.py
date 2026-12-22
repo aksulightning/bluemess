@@ -64,6 +64,16 @@ class Arguments(unittest.TestCase):
             with self.assertRaises(host.Problem):
                 p.sudoers({group: gid})
 
+    def test_adcli_owns_both_terminal_streams(self):
+        with patch.object(host.subprocess, "run") as process, patch.object(sys, "stdin") as stdin, \
+                patch.object(sys, "stderr") as stderr:
+            stdin.isatty.return_value = stderr.isatty.return_value = True
+            process.return_value = subprocess.CompletedProcess([], 0)
+            host.remote("join", {"domain": DOMAIN, "machine": "STATION"}, DC, "joiner", "/example")
+            for stream in ("stdin", "stdout", "stderr"):
+                self.assertIsNone(process.call_args.kwargs[stream])
+            self.assertIn("--prompt-password", process.call_args.args[0])
+
     def test_non_root_cannot_modify(self):
         with patch.object(os, "geteuid", return_value=1000):
             for args in (["join", DOMAIN], ["leave"], ["repair"], ["sudo", "deny", "Group"]):

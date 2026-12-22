@@ -43,9 +43,19 @@ daemon = None
 
 def launch():
     global daemon
+    print('STEP daemon', flush=True)
     daemon = subprocess.Popen(['/usr/sbin/sssd', '-i', '--logger=files'],
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL)
+
+def interactive_adcli(*args, **kwargs):
+    print('STEP adcli', flush=True)
+    remote(*args, **kwargs)
+    print('STEP returned', flush=True)
+
+
+remote = host.remote
+host.remote = interactive_adcli
 
 # The two chroots share the same kernel clock. No PID 1 service manager
 # runs in this namespace. Real adcli, SSSD, NSS and PAM run unmodified.
@@ -118,16 +128,16 @@ def quiet(*args, data=b""):
 def exercise(root, admin, user):
     import pexpect
     child = pexpect.spawn("chroot", [str(root), "/usr/bin/python3", "-I", "-B", "-S", "-c", CLIENT],
-                          echo=False, encoding="utf-8", timeout=180)
+                          echo=False, encoding="utf-8", timeout=90)
     step = "startup"
     prompts = 0
     try:
         # Never print an exception containing a terminal buffer. Only fixed
         # milestones and known failure categories may appear in CI.
-        steps = ("discovery", "preflight", "enrollment", "identity", "authentication", "skeleton",
+        steps = ("discovery", "preflight", "enrollment", "adcli", "returned", "daemon", "identity", "authentication", "skeleton",
                  "authorization", "removal", "done")
         while True:
-            event = child.expect([r"STEP ([a-z]+)", r"\[y/N\]", r"(?i)password(?: for [^\r\n:]+)?:",
+            event = child.expect([r"STEP ([a-z]+)", r"\[y/N\]", r"(?i)\bpassword[^\r\n:]*:",
                                   pexpect.EOF, pexpect.TIMEOUT])
             if event == 0:
                 step = child.match.group(1)
@@ -135,13 +145,20 @@ def exercise(root, admin, user):
                     raise RuntimeError
                 print("Isolated Samba test —", step, flush=True)
             elif event == 1 and step in ("enrollment", "removal"):
+                print("Confirming the lab machine action.", flush=True)
                 child.sendline("yes")
-            elif event == 2 and step in ("enrollment", "removal", "authentication") and prompts < 3:
+            elif event == 2 and step in ("adcli", "authentication") and prompts < 3:
+                print("Responding to a credential prompt in the isolated lab.", flush=True)
                 child.sendline(user if step == "authentication" else admin)
                 prompts += 1
             elif event == 3:
                 break
             else:
+                print("Unexpected terminal event", event, flush=True)
+                if event == 4:
+                    for hint in ("Password", "LDAP", "Kerberos", "Confirm", "Joining", "Authentication", "adcli:"):
+                        if hint in child.before:
+                            print("Last terminal category", hint, flush=True)
                 raise RuntimeError
         child.close()
         if child.exitstatus != 0 or step != "done" or prompts != 3:

@@ -44,7 +44,7 @@ def run(*args, limit=20, interactive=False, display=False):
         result = subprocess.run(
             args, env=env, timeout=limit, check=False,
             stdin=None if interactive else subprocess.DEVNULL,
-            stdout=None if display else subprocess.PIPE,
+            stdout=None if interactive or display else subprocess.PIPE,
             stderr=None if interactive or display else subprocess.PIPE,
             text=True, encoding="utf-8", errors="replace")
         return result.returncode, result.stdout or ""
