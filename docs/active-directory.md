@@ -265,7 +265,13 @@ AD and services and a disposable Debian PAM root when available. Run
 `docker run --rm --privileged -v "$PWD:/src" bme-builder build/check-domain.sh`
 for the separate signed snapshot package test. It checks dependency
 coexistence, the vendor diversion, SSSD configuration, PAM and visudo
-inside a disposable root. It does not join any domain.
+inside a disposable root. It then provisions a separate temporary Samba
+DC and exercises a real adcli join, SSSD identity lookup, PAM, first home,
+sudo authorization and removal on a network with only test interfaces.
+The two chroots share the same kernel clock. The test starts SSSD directly
+and substitutes the workstation and clock checks. Temporary credentials
+stay in the isolated lab and the controller is never installed on the client.
+Only fixed test milestones and failure categories are printed.
 
 For acceptance use disposable VMs on a private virtual switch isolated from
 production. Provision an independent Samba AD DC for `ad.example.test` with

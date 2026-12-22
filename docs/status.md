@@ -56,7 +56,12 @@ the BusyBox and ShellCheck stage, installed the selected client packages
 alongside OpenRC and elogind, and verified the Debian SSSD diversion and
 native classification. The pinned SSSD validator rejected the obsolete
 `config_file_version` option. It has been removed. See the latest PR checks
-for the rerun, including PAM and sudoers validation.
+for the rerun, including PAM and sudoers validation. The corrected
+package-only check passed in [run 51041098972](https://github.com/aksulightning/bluemess/actions/runs/51041098972).
+The subsequent lab extension uses `build/domain-lab.py` to run a Samba
+DC and real client in separate disposable roots with an isolated network.
+It substitutes the PID 1 and clock checks and starts SSSD directly.
+Check the latest snapshot job for its result.
 
 ### Remaining verification
 

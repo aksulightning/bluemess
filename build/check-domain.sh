@@ -1,6 +1,6 @@
 #!/bin/bash
 # Optional package smoke test, inside the documented disposable builder only.
-# No production root, domain, credentials, running daemon or installer disks.
+# Disposable identity services only. Never use a production domain or host disks.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source build/inputs.env
@@ -16,7 +16,7 @@ optional=$(python3 -B -c 'import sys; sys.path.insert(0,sys.argv[1]); import hos
     "$payload/usr/lib/blue-mess/domain")
 mirror="https://snapshot.debian.org/archive/debian/$DEBIAN_SNAPSHOT/"
 mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" \
-    --include="openrc,openrc-init,busybox,procps,elogind,libpam-elogind,libpam-runtime,sudo,python3,$optional" \
+    --include="openrc,openrc-init,busybox,procps,elogind,libpam-elogind,libpam-runtime,sudo,python3,login,pamtester,iproute2,$optional" \
     --aptopt='APT::Install-Recommends "false"' \
     --aptopt='APT::Install-Suggests "false"' \
     --setup-hook='mkdir -p "$1/etc/apt/preferences.d"; printf "Package: systemd systemd-sysv sysvinit-core busybox-init dbus-user-session libpam-systemd\nPin: version *\nPin-Priority: -1\n" > "$1/etc/apt/preferences.d/bme-init"' \
@@ -54,8 +54,22 @@ p.update_pam(True, params)
 p.update_pam(False, params)
 ad.sudo_change(params, {"linuxadmins@ad.example.test": 210001})
 ad.sudo_change(params, {})
-ad.put(params, p.INIT, None)
+for name in (p.INIT, p.LSB, p.SSSD, p.PAM):
+    ad.put(params, name, None)
 assert ad.diversion(False)
 assert p.read(p.INIT) == vendor
+p.path(p.STATE).unlink()
 print("Disposable domain package checks passed.")
 PY
+
+# Separate server packages and root. Provision only inside a fresh network
+# namespace, after all downloads, with a private PID tree and hostname.
+dc="$scratch/dc"
+mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" \
+    --include=samba-ad-dc,samba-ad-provision,samba-common-bin \
+    --aptopt='APT::Install-Recommends "false"' \
+    --aptopt='APT::Install-Suggests "false"' \
+    sid "$dc" "deb [check-valid-until=no] $mirror sid main"
+cp -a "$payload/usr/share/blue-mess/skel/." "$root/etc/skel/"
+unshare --net --uts --pid --mount --fork --mount-proc --kill-child \
+    python3 -B build/domain-lab.py "$scratch"
