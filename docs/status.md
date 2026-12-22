@@ -48,6 +48,16 @@ lab checklist](active-directory.md).
   builder check. That check validates the vendor script and diversion,
   SSSD settings, PAM activation and sudo syntax.
 
+### Hosted validation
+
+The PR snapshot job now runs the optional client check in a separate
+disposable root, with the source mounted read-only. The first run passed
+the BusyBox and ShellCheck stage, installed the selected client packages
+alongside OpenRC and elogind, and verified the Debian SSSD diversion and
+native classification. The pinned SSSD validator rejected the obsolete
+`config_file_version` option. It has been removed. See the latest PR checks
+for the rerun, including PAM and sudoers validation.
+
 ### Remaining verification
 
 BusyBox, ShellCheck, Docker and QEMU were unavailable in this workspace.

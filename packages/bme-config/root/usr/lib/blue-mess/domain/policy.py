@@ -125,7 +125,6 @@ def sssd(params):
     domain = host.dns_name(params["domain"])
     users, groups = local_names(params["short"])
     lines = f"""[sssd]
-config_file_version = 2
 services = nss, pam
 domains = {domain}
 

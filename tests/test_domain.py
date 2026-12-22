@@ -280,6 +280,7 @@ class Lifecycle(unittest.TestCase):
         self.write(p.KRB, "existing Kerberos realms\n")
         self.join("--server", DC, "--login-group-dn", "CN=LinuxUsers,OU=Groups,DC=ad,DC=example,DC=test")
         config = p.read(p.SSSD)
+        self.assertNotIn("config_file_version", config)
         for text in ("ad_gpo_access_control = enforcing", "ad_access_filter = (memberOf:",
                      "use_fully_qualified_names = true", "enumerate = false", "ad_server = " + DC + ", _srv_"):
             self.assertIn(text, config)
